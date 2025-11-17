@@ -1,0 +1,394 @@
+# Projeto-SPA-JS
+
+## Estrutura de pastas (sugerida)
+
+```
+projeto-spa-js/
+├── index.html
+├── css/
+│   └── style.css
+├── js/
+│   ├── main.js        // entry point (ES module)
+│   ├── router.js      // roteamento hash (SPA)
+│   ├── templates.js   // templates em JS
+│   ├── storage.js     // wrapper localStorage
+│   ├── validation.js  // regras de validação e UI
+│   └── app.js         // lógica da aplicação (event handlers)
+├── images/
+└── README.md
+```
+
+---
+
+## index.html
+
+```html
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Projeto SPA JS - Exemplo</title>
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header>
+    <h1>Projeto SPA JS</h1>
+    <nav>
+      <a href="#/">Home</a>
+      <a href="#/form">Formulário</a>
+      <a href="#/lista">Lista</a>
+    </nav>
+  </header>
+
+  <main id="app-root">
+    <!-- O conteúdo do SPA será renderizado aqui -->
+  </main>
+
+  <footer>
+    <small>Exemplo didático — entregue no GitHub público</small>
+  </footer>
+
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
+```
+
+---
+
+## css/style.css
+
+```css
+:root{--max:900px;font-family:system-ui,Segoe UI,Roboto,Arial}
+*{box-sizing:border-box}
+body{font-family:var(--font, system-ui);margin:0;padding:0;display:flex;flex-direction:column;align-items:center}
+header{width:100%;background:#f3f3f3;padding:1rem;border-bottom:1px solid #ddd}
+header h1{margin:0}
+nav{margin-top:.5rem}
+nav a{margin-right:1rem;text-decoration:none;color:#333}
+main{max-width:var(--max);width:100%;padding:1rem}
+form{display:grid;gap:.6rem;max-width:560px}
+.input-error{border-color:#d9534f}
+.error-msg{color:#d9534f;font-size:.9rem}
+.card{border:1px solid #ddd;padding:1rem;border-radius:6px;margin-bottom:1rem}
+button{padding:.5rem 1rem;border-radius:6px;border:1px solid #666;background:#fff;cursor:pointer}
+small{color:#666}
+```
+
+---
+
+## js/main.js
+
+```js
+import { initRouter } from './router.js';
+import { initApp } from './app.js';
+
+// Inicializa a aplicação
+initApp();
+initRouter();
+```
+
+---
+
+## js/router.js
+
+```js
+import { renderHome, renderForm, renderList } from './templates.js';
+
+const routes = {
+  '/': renderHome,
+  '/form': renderForm,
+  '/lista': renderList,
+};
+
+function parseLocation(){
+  const hash = location.hash.replace('#', '') || '/';
+  return hash;
+}
+
+function router(){
+  const path = parseLocation();
+  const render = routes[path] || (()=>{
+    const root = document.getElementById('app-root');
+    root.innerHTML = '<p>Rota não encontrada</p>';
+  });
+  render();
+}
+
+export function initRouter(){
+  window.addEventListener('hashchange', router);
+  window.addEventListener('load', router);
+}
+```
+
+---
+
+## js/templates.js
+
+```js
+import { saveItem, getAllItems, removeItem } from './storage.js';
+import { validateForm, clearValidation } from './validation.js';
+
+function setRoot(html){
+  const root = document.getElementById('app-root');
+  root.innerHTML = html;
+}
+
+export function renderHome(){
+  setRoot(`
+    <section class="card">
+      <h2>Bem-vindo</h2>
+      <p>Este é um exemplo de SPA em JavaScript modular.</p>
+    </section>
+  `);
+}
+
+export function renderForm(data = {}){
+  setRoot(`
+    <section class="card">
+      <h2>Formulário</h2>
+      <form id="sample-form" novalidate>
+        <label>Nome <input type="text" name="nome" value="${data.nome || ''}" required /></label>
+        <div class="error-msg" data-for="nome"></div>
+
+        <label>Email <input type="email" name="email" value="${data.email || ''}" required /></label>
+        <div class="error-msg" data-for="email"></div>
+
+        <label>Idade <input type="number" name="idade" value="${data.idade || ''}" min="1" max="150" required /></label>
+        <div class="error-msg" data-for="idade"></div>
+
+        <div>
+          <button type="submit">Salvar</button>
+          <button type="button" id="btn-cancel">Cancelar</button>
+        </div>
+      </form>
+    </section>
+  `);
+
+  const form = document.getElementById('sample-form');
+  const btnCancel = document.getElementById('btn-cancel');
+
+  form.addEventListener('submit', (e)=>{
+    e.preventDefault();
+    clearValidation(form);
+    const dataObj = Object.fromEntries(new FormData(form).entries());
+
+    const errors = validateForm(dataObj);
+    if(Object.keys(errors).length){
+      // mostra erros na UI
+      for(const [field, msg] of Object.entries(errors)){
+        const input = form.querySelector(`[name="${field}"]`);
+        input.classList.add('input-error');
+        const errDiv = form.querySelector(`.error-msg[data-for="${field}"]`);
+        if(errDiv) errDiv.textContent = msg;
+      }
+      return;
+    }
+
+    saveItem(dataObj);
+    // navega para lista
+    location.hash = '#/lista';
+  });
+
+  btnCancel.addEventListener('click', ()=> location.hash = '#/');
+}
+
+export function renderList(){
+  const items = getAllItems();
+  setRoot(`
+    <section>
+      <h2>Lista de Registros</h2>
+      <div id="list-container"></div>
+      <div style="margin-top:1rem"><button id="btn-novo">Novo registro</button></div>
+    </section>
+  `);
+
+  const container = document.getElementById('list-container');
+  if(items.length === 0){
+    container.innerHTML = '<p>Nenhum registro salvo.</p>';
+  } else {
+    container.innerHTML = items.map((it, idx)=>`
+      <div class="card">
+        <strong>${it.nome}</strong> — ${it.email} — ${it.idade} anos
+        <div style="margin-top:.5rem">
+          <button data-action="edit" data-idx="${idx}">Editar</button>
+          <button data-action="delete" data-idx="${idx}">Excluir</button>
+        </div>
+      </div>
+    `).join('');
+  }
+
+  document.getElementById('btn-novo').addEventListener('click', ()=> location.hash = '#/form');
+
+  container.addEventListener('click', (e)=>{
+    const btn = e.target.closest('button');
+    if(!btn) return;
+    const action = btn.dataset.action;
+    const idx = Number(btn.dataset.idx);
+    if(action === 'delete'){
+      removeItem(idx);
+      renderList(); // re-render
+    } else if(action === 'edit'){
+      // preenche formulário com dados
+      const items = getAllItems();
+      const data = items[idx];
+      // passar via sessionStorage temporário ou query param simples
+      sessionStorage.setItem('editItemIdx', idx);
+      // para simplicidade, renderiza a view de form e depois popula
+      renderForm(data);
+    }
+  });
+}
+```
+
+---
+
+## js/storage.js
+
+```js
+const STORAGE_KEY = 'spa_exemplo_items_v1';
+
+export function getAllItems(){
+  const raw = localStorage.getItem(STORAGE_KEY);
+  if(!raw) return [];
+  try{ return JSON.parse(raw);}catch(e){return []}
+}
+
+export function saveItem(item){
+  // se existir edição, atualiza
+  const editIdx = sessionStorage.getItem('editItemIdx');
+  const items = getAllItems();
+  if(editIdx !== null){
+    items[Number(editIdx)] = item;
+    sessionStorage.removeItem('editItemIdx');
+  } else {
+    items.push(item);
+  }
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+}
+
+export function removeItem(idx){
+  const items = getAllItems();
+  items.splice(idx,1);
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(items));
+}
+```
+
+---
+
+## js/validation.js
+
+```js
+// regras de validação simples e mensagens
+export function validateForm(data){
+  const errors = {};
+  if(!data.nome || data.nome.trim().length < 2) errors.nome = 'Nome deve ter pelo menos 2 caracteres.';
+  if(!data.email || !/^\S+@\S+\.\S+$/.test(data.email)) errors.email = 'Informe um email válido.';
+  const idade = Number(data.idade);
+  if(!data.idade || Number.isNaN(idade) || idade < 1 || idade > 150) errors.idade = 'Idade deve ser um número entre 1 e 150.';
+  return errors;
+}
+
+export function clearValidation(form){
+  form.querySelectorAll('.input-error').forEach(el=>el.classList.remove('input-error'));
+  form.querySelectorAll('.error-msg').forEach(d=>d.textContent = '');
+}
+```
+
+---
+
+## js/app.js
+
+```js
+// inicializações gerais e integração com frameworks (ex.: carregar um pequeno helper)
+export function initApp(){
+  // exemplo: checar se há edição pendente e, se houver, navegar para o form
+  const editIdx = sessionStorage.getItem('editItemIdx');
+  if(editIdx !== null){
+    // permanece na rota atual — o router/renderForm tratará se necessário
+  }
+
+  // exemplo de integração simples: observar links e evitar full reload
+  document.addEventListener('click', (e)=>{
+    const a = e.target.closest('a');
+    if(!a) return;
+    const href = a.getAttribute('href');
+    if(href && href.startsWith('#')){
+      // deixa o router cuidar
+    }
+  });
+}
+```
+
+```md
+
+# Projeto SPA JS - Exemplo
+
+Este repositório contém um exemplo de Single Page Application em JavaScript modular — pronto para enviar como entrega.
+
+## Como usar
+
+## O que foi implementado
+- SPA básico via hash routing
+- Templates em JavaScript
+- Validação de formulários com feedback inline
+- Armazenamento em localStorage (CRUD básico)
+- Estrutura modular de arquivos (ES modules)
+
+
+---
+
+## Versão React (Vite)
+
+### Estrutura
+
+* src/
+
+  * main.jsx
+  * App.jsx
+  * pages/
+
+    * Home.jsx
+    * Form.jsx
+    * List.jsx
+  * components/
+
+    * ValidationMessage.jsx
+
+### Comandos
+
+```bash
+npm create vite@latest spa-react --template react
+cd spa-react
+npm install
+npm run dev
+```
+
+
+---
+
+## Versão Vue (Vite)
+
+### Estrutura
+
+* src/
+
+  * main.js
+  * App.vue
+  * pages/
+
+    * Home.vue
+    * Form.vue
+    * List.vue
+  * components/
+
+    * ValidationMessage.vue
+
+### Comandos
+
+```bash
+npm create vite@latest spa-vue --template vue
+cd spa-vue
+npm install
+npm run dev
+```
